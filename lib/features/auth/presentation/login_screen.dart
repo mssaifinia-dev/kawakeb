@@ -4,6 +4,9 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/star_field_background.dart';
+import '../../../core/services/name_service.dart';
+import '../../../core/services/birthdate_service.dart';
+import '../../../core/services/mother_name_service.dart';
 import '../../../shared/main_navigation_screen.dart';
 import 'forgot_password_screen.dart';
 
@@ -40,7 +43,44 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  bool get _isFormValid => _phoneController.text.trim().isNotEmpty && _passwordController.text.isNotEmpty;
+  bool get _isFormValid =>
+      _phoneController.text.trim().isNotEmpty &&
+      _passwordController.text.isNotEmpty;
+
+  /// اطلاعات ثبت‌نام را از حساب فعلی Supabase به حافظه محلی منتقل می‌کند.
+  /// اگر حساب قدیمی بعضی اطلاعات را نداشته باشد، داده محلی موجود پاک نمی‌شود.
+  Future<void> _syncUserProfile(User? user) async {
+    final metadata = user?.userMetadata;
+    if (metadata == null) return;
+
+    final fullName = metadata['name']?.toString().trim();
+    if (fullName != null && fullName.isNotEmpty) {
+      await NameService.saveFullName(fullName);
+    }
+
+    final motherName = metadata['mother_name']?.toString().trim();
+    if (motherName != null && motherName.isNotEmpty) {
+      await MotherNameService.saveMotherName(motherName);
+    }
+
+    // تاریخ تولد در phone-signup به شکل YYYY-MM-DD در user_metadata ذخیره شده است.
+    final birthdate = metadata['birthdate']?.toString().trim();
+    if (birthdate != null && birthdate.isNotEmpty) {
+      final parts = birthdate.split('-');
+      if (parts.length == 3) {
+        final year = int.tryParse(parts[0]);
+        final month = int.tryParse(parts[1]);
+        final day = int.tryParse(parts[2]);
+        if (year != null && month != null && day != null) {
+          await BirthdateService.saveBirthdate(
+            day: day,
+            month: month,
+            year: year,
+          );
+        }
+      }
+    }
+  }
 
   Future<void> _onLogin() async {
     final phone = _normalizeLoginPhone(_phoneController.text.trim());
@@ -56,7 +96,15 @@ class _LoginScreenState extends State<LoginScreen> {
 
     try {
       final client = Supabase.instance.client;
-      await client.auth.signInWithPassword(phone: phone, password: _passwordController.text);
+      final authResponse = await client.auth.signInWithPassword(
+        phone: phone,
+        password: _passwordController.text,
+      );
+
+      // نام را از اطلاعات حساب همین کاربر در Supabase بازیابی می‌کنیم.
+      // این کار باعث می‌شود ورود از گوشی جدید هم با نام واقعی انجام شود.
+      final currentUser = authResponse.user ?? client.auth.currentUser;
+      await _syncUserProfile(currentUser);
 
       // برای ورود خودکار راحت‌تر روی همین دستگاه، دفعه‌ی بعد
       final prefs = await SharedPreferences.getInstance();
@@ -186,3 +234,4 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 }
+

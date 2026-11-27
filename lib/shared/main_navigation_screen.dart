@@ -5,7 +5,6 @@ import '../features/fal_list/presentation/fal_list_screen.dart';
 import '../features/istikhara/presentation/istikhara_screen.dart';
 import '../features/learning/presentation/learning_list_screen.dart';
 import '../features/profile/presentation/profile_screen.dart';
-import 'placeholder_screen.dart';
 import '../core/services/browser_back_handler.dart';
 
 

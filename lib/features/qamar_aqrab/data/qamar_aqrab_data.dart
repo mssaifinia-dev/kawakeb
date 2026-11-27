@@ -1,4 +1,3 @@
-import 'dart:math';
 
 const List<String> zodiacTropicalNames = [
   'حمل', 'ثور', 'جوزا', 'سرطان', 'اسد', 'سنبله',

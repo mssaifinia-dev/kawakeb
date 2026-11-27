@@ -1,12 +1,12 @@
-import 'dart:html' as html show window;
-import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../../core/theme/app_colors.dart';
 import '../../../core/theme/app_text_styles.dart';
 import '../../../core/widgets/star_field_background.dart';
 import '../../../core/services/supabase_config.dart';
+import '../../../core/services/payment_redirect_stub.dart'
+    if (dart.library.html)
+        '../../../core/services/payment_redirect_web.dart';
 
 class SubscriptionScreen extends StatefulWidget {
   final String? preselectedTier;
@@ -47,7 +47,11 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
         _expiresAt = expiresRaw != null ? DateTime.tryParse(expiresRaw) : null;
       }
 
-      final profile = await supabase.from('profiles').select('referral_code').eq('id', user.id).maybeSingle();
+      final profile = await supabase
+          .from('profiles')
+          .select('referral_code')
+          .eq('id', user.id)
+          .maybeSingle();
       _referralCode = profile?['referral_code'] as String?;
 
       final credits = await supabase
@@ -58,10 +62,12 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
       _pendingCredits = (credits as List).length;
     }
 
-    final rows = await supabase.from('plans').select('tier, price_toman, duration_days');
+    final rows =
+        await supabase.from('plans').select('tier, price_toman, duration_days');
     final map = <String, (int, int)>{};
     for (final r in rows as List) {
-      map[r['tier'] as String] = (r['price_toman'] as int, r['duration_days'] as int);
+      map[r['tier'] as String] =
+          (r['price_toman'] as int, r['duration_days'] as int);
     }
 
     if (!mounted) return;
@@ -70,9 +76,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
       _loading = false;
     });
 
-    // اگه از دیالوگ ارتقا با یه پلن مشخص اومده باشیم،
-    // و کاربر همین الان اون پلن رو فعال نداشته باشه،
-    // خودکار وارد فرآیند پرداخت همون پلن می‌شیم.
+    // If the screen was opened with a selected tier, start payment
+    // automatically unless the user already has that active tier.
     final preselected = widget.preselectedTier;
     if (preselected != null) {
       final alreadyHasIt = _currentTier == preselected && !_isExpired;
@@ -82,7 +87,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
     }
   }
 
-  bool get _isExpired => _expiresAt != null && _expiresAt!.isBefore(DateTime.now());
+  bool get _isExpired =>
+      _expiresAt != null && _expiresAt!.isBefore(DateTime.now());
 
   Future<void> _buy(String tier) async {
     setState(() {
@@ -90,33 +96,21 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
       _errorMessage = null;
     });
     try {
-      final res = await supabase.functions.invoke('zarinpal-request-payment', body: {'tier': tier});
+      final res = await supabase.functions
+          .invoke('zarinpal-request-payment', body: {'tier': tier});
       final data = res.data as Map<String, dynamic>?;
 
       if (res.status != 200 || data?['paymentUrl'] == null) {
         setState(() {
-          _errorMessage = (data?['error'] as String?) ?? 'خطا در اتصال به درگاه پرداخت';
+          _errorMessage =
+              (data?['error'] as String?) ?? 'خطا در اتصال به درگاه پرداخت';
           _buyingTier = null;
         });
         return;
       }
 
       final paymentUrl = data!['paymentUrl'] as String;
-
-      // ⚠️ نکته‌ی حیاتی: از url_launcher استفاده نمی‌کنیم چون تو وب اون
-      // پکیج پنجره رو با window.open(url, '_self', 'noopener,noreferrer')
-      // باز می‌کنه — یعنی هدر Referrer رو عمداً حذف می‌کنه. زرین‌پال (با
-      // مرچنت واقعی) این هدر رو برای تایید اینکه ناوبری واقعاً از دامنه‌ی
-      // ثبت‌شده (kawakeb.ir) اومده چک می‌کنه؛ بدون Referrer، صفحه‌ی
-      // StartPay خطای «دسترسی از این دامنه مجاز نیست» می‌ده.
-      // راه‌حل: ناوبری مستقیم مرورگر با window.location.href، که Referrer
-      // رو طبیعی نگه می‌داره.
-      if (kIsWeb) {
-        html.window.location.href = paymentUrl;
-      } else {
-        final url = Uri.parse(paymentUrl);
-        await launchUrl(url, mode: LaunchMode.externalApplication);
-      }
+      await redirectToPayment(paymentUrl);
     } catch (e) {
       if (!mounted) return;
       setState(() {
@@ -135,23 +129,30 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
           const StarFieldBackground(),
           SafeArea(
             child: _loading
-                ? const Center(child: CircularProgressIndicator(color: AppColors.gold))
+                ? const Center(
+                    child: CircularProgressIndicator(color: AppColors.gold))
                 : ListView(
                     padding: const EdgeInsets.all(20),
                     children: [
                       _buildCurrentStatus(),
                       const SizedBox(height: 20),
-                      if (_plans['gold'] != null) _buildPlanCard('gold', 'طلایی', AppColors.gold),
+                      if (_plans['gold'] != null)
+                        _buildPlanCard('gold', 'طلایی', AppColors.gold),
                       const SizedBox(height: 14),
-                      if (_plans['vip'] != null) _buildPlanCard('vip', 'VIP', const Color(0xFF9C3EE0)),
+                      if (_plans['vip'] != null)
+                        _buildPlanCard(
+                            'vip', 'VIP', const Color(0xFF9C3EE0)),
                       const SizedBox(height: 20),
                       _buildReferralCard(),
                       if (_errorMessage != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 14),
-                          child: Text(_errorMessage!,
-                              style: AppTextStyles.bodySmall.copyWith(color: AppColors.error),
-                              textAlign: TextAlign.center),
+                          child: Text(
+                            _errorMessage!,
+                            style: AppTextStyles.bodySmall
+                                .copyWith(color: AppColors.error),
+                            textAlign: TextAlign.center,
+                          ),
                         ),
                     ],
                   ),
@@ -162,12 +163,19 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
   }
 
   Widget _buildCurrentStatus() {
-    final label = {'free': 'رایگان', 'gold': 'طلایی', 'vip': 'VIP'}[_currentTier] ?? _currentTier;
+    final label =
+        {'free': 'رایگان', 'gold': 'طلایی', 'vip': 'VIP'}[_currentTier] ??
+            _currentTier;
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [AppColors.gold.withOpacity(0.15), AppColors.purple.withOpacity(0.15)]),
+        gradient: LinearGradient(
+          colors: [
+            AppColors.gold.withOpacity(0.15),
+            AppColors.purple.withOpacity(0.15)
+          ],
+        ),
         borderRadius: BorderRadius.circular(18),
         border: Border.all(color: AppColors.borderGold),
       ),
@@ -176,9 +184,11 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
         children: [
           Row(
             children: [
-              const Icon(Icons.workspace_premium_outlined, color: AppColors.gold, size: 26),
+              const Icon(Icons.workspace_premium_outlined,
+                  color: AppColors.gold, size: 26),
               const SizedBox(width: 10),
-              Text('اشتراک فعلی: $label', style: AppTextStyles.cardLabel),
+              Text('اشتراک فعلی: $label',
+                  style: AppTextStyles.cardLabel),
             ],
           ),
           if (_expiresAt != null) ...[
@@ -187,7 +197,10 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
               _isExpired
                   ? 'اشتراکت منقضی شده'
                   : 'تا ${_expiresAt!.year}/${_expiresAt!.month.toString().padLeft(2, '0')}/${_expiresAt!.day.toString().padLeft(2, '0')} فعاله',
-              style: AppTextStyles.bodySmall.copyWith(color: _isExpired ? AppColors.error : AppColors.textSecondary),
+              style: AppTextStyles.bodySmall.copyWith(
+                color:
+                    _isExpired ? AppColors.error : AppColors.textSecondary,
+              ),
             ),
           ],
         ],
@@ -215,7 +228,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             children: [
               Icon(Icons.star, color: color),
               const SizedBox(width: 8),
-              Text('اشتراک $label', style: AppTextStyles.cardLabel.copyWith(color: color)),
+              Text('اشتراک $label',
+                  style: AppTextStyles.cardLabel.copyWith(color: color)),
             ],
           ),
           const SizedBox(height: 10),
@@ -230,7 +244,8 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                 ? const SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: AppColors.textOnGold),
+                    child: CircularProgressIndicator(
+                        strokeWidth: 2, color: AppColors.textOnGold),
                   )
                 : Text(isCurrent ? 'اشتراک فعلی توست' : 'خرید'),
           ),
@@ -253,9 +268,12 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
         children: [
           Row(
             children: [
-              const Icon(Icons.card_giftcard_outlined, color: AppColors.gold, size: 20),
+              const Icon(Icons.card_giftcard_outlined,
+                  color: AppColors.gold, size: 20),
               const SizedBox(width: 8),
-              Text('کد معرف تو', style: AppTextStyles.cardLabel.copyWith(color: AppColors.gold)),
+              Text('کد معرف تو',
+                  style: AppTextStyles.cardLabel
+                      .copyWith(color: AppColors.gold)),
             ],
           ),
           const SizedBox(height: 8),
@@ -285,10 +303,16 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    const Icon(Icons.copy, size: 16, color: AppColors.gold),
+                    const Icon(Icons.copy,
+                        size: 16, color: AppColors.gold),
                     const SizedBox(width: 8),
-                    Text(_referralCode!,
-                        style: AppTextStyles.headlineSmall.copyWith(color: AppColors.gold, letterSpacing: 2)),
+                    Text(
+                      _referralCode!,
+                      style: AppTextStyles.headlineSmall.copyWith(
+                        color: AppColors.gold,
+                        letterSpacing: 2,
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -298,10 +322,14 @@ class _SubscriptionScreenState extends State<SubscriptionScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const Icon(Icons.check_circle_outline, size: 14, color: AppColors.gold),
+                const Icon(Icons.check_circle_outline,
+                    size: 14, color: AppColors.gold),
                 const SizedBox(width: 6),
-                Text('$_pendingCredits تخفیف آماده‌ی استفاده داری — خودکار رو خرید بعدی اعمال می‌شه',
-                    style: AppTextStyles.bodySmall.copyWith(color: AppColors.gold)),
+                Text(
+                  '$_pendingCredits تخفیف آماده‌ی استفاده داری — خودکار رو خرید بعدی اعمال می‌شه',
+                  style: AppTextStyles.bodySmall
+                      .copyWith(color: AppColors.gold),
+                ),
               ],
             ),
           ],

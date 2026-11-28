@@ -1,24 +1,12 @@
 <!DOCTYPE html>
 <html>
 <head>
-  
-  <!--
-    If you are serving your web app in a path other than the root, change the
-    href value below to reflect the base path you are serving from.
-
-    The path provided below has to start and end with a slash "/" in order for
-    it to work correctly.
-
-    For more details:
-    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
-
-    This is a placeholder for base href that will be replaced by the value of
-    the `--base-href` argument provided to `flutter build`.
-  -->
   <base href="$FLUTTER_BASE_HREF">
   <meta name="enamad" content="39496693" />
   <meta charset="UTF-8">
   <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0D0D0D">
   <meta name="description" content="A new project.">
 
   <!-- iOS meta tags & icons -->
@@ -32,16 +20,83 @@
 
   <title>kavakeb</title>
   <link rel="manifest" href="manifest.json">
+
+  <!-- صفحه بارگذاری اولیه: بدون هیچ درخواست خارجی، فوراً نمایش داده می‌شود -->
+  <style>
+    html, body { margin: 0; height: 100%; background: #0D0D0D; }
+    #boot {
+      position: fixed; inset: 0; z-index: 99999;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: linear-gradient(180deg, #12061C 0%, #2B0D3A 55%, #0D0D0D 100%);
+      color: #FFD700; font-family: Tahoma, Arial, sans-serif; text-align: center;
+      transition: opacity .35s ease;
+    }
+    #boot.hide { opacity: 0; pointer-events: none; }
+    #boot .moon { font-size: 56px; line-height: 1; margin-bottom: 18px; }
+    #boot .name { font-size: 26px; letter-spacing: 2px; margin-bottom: 22px; }
+    #boot .bar { width: 140px; height: 3px; border-radius: 3px; background: rgba(255,215,0,.18); overflow: hidden; }
+    #boot .bar i { display: block; width: 40%; height: 100%; background: #FFD700; border-radius: 3px;
+                   animation: kslide 1.2s ease-in-out infinite; }
+    @keyframes kslide { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
+    #boot .slow { display: none; margin-top: 26px; padding: 0 28px; font-size: 14px; line-height: 1.9; color: #B9A8CC; }
+    #boot .slow button {
+      margin-top: 10px; padding: 9px 22px; border: 0; border-radius: 10px; cursor: pointer;
+      background: #FFD700; color: #0D0D0D; font-size: 14px; font-family: inherit;
+    }
+  </style>
 </head>
 <body>
-  <!--
-    You can customize the "flutter_bootstrap.js" script.
-    This is useful to provide a custom configuration to the Flutter loader
-    or to give the user feedback during the initialization process.
+  <div id="boot" dir="rtl">
+    <div class="moon">&#9790;</div>
+    <div class="name">کواکب</div>
+    <div class="bar"><i></i></div>
+    <div class="slow" id="boot-slow">
+      بارگذاری بیشتر از حد معمول طول کشیده است.<br>
+      اتصال اینترنت خود را بررسی کنید یا دوباره تلاش کنید.<br>
+      <button type="button" onclick="kawakebReset()">تلاش مجدد</button>
+    </div>
+  </div>
 
-    For more details:
-    * https://docs.flutter.dev/platform-integration/web/initialization
-  -->
+  <script>
+    (function () {
+      var boot = document.getElementById('boot');
+      var done = false;
+
+      function hideBoot() {
+        if (done) return;
+        done = true;
+        boot.classList.add('hide');
+        setTimeout(function () { if (boot.parentNode) boot.parentNode.removeChild(boot); }, 500);
+      }
+
+      // Flutter بعد از رسم اولین فریم این رویداد را می‌فرستد
+      window.addEventListener('flutter-first-frame', hideBoot);
+
+      // اگر بعد از ۱۵ ثانیه هنوز بالا نیامده، دکمه «تلاش مجدد» نمایش داده شود
+      setTimeout(function () {
+        if (!done) document.getElementById('boot-slow').style.display = 'block';
+      }, 15000);
+
+      // پاک‌سازی Service Worker و کش و بارگذاری مجدد (فقط با کلیک کاربر)
+      window.kawakebReset = function () {
+        var jobs = [];
+        try {
+          if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+            jobs.push(navigator.serviceWorker.getRegistrations().then(function (regs) {
+              return Promise.all(regs.map(function (r) { return r.unregister(); }));
+            }));
+          }
+          if (window.caches && caches.keys) {
+            jobs.push(caches.keys().then(function (keys) {
+              return Promise.all(keys.map(function (k) { return caches.delete(k); }));
+            }));
+          }
+        } catch (e) {}
+        Promise.all(jobs).catch(function () {}).then(function () { location.reload(); });
+      };
+    })();
+  </script>
+
   <script src="flutter_bootstrap.js" async></script>
 </body>
 </html>
